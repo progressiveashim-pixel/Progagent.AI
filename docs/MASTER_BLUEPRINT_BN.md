@@ -1,5 +1,5 @@
 # PROGAGENT.AI — Unified Master Blueprint
-Version: 1.0 | Status: Consolidated requirements and implementation blueprint
+Version: 1.1 | Status: First-release scope consolidated; implementation in progress
 
 ## 1. Product identity
 - Product: PROGAGENT.AI — The Unified AI Agent.
@@ -158,15 +158,19 @@ Progressive Coaching & Training Center
 
 Show the app name immediately on launch. Keep typography clear and avoid unnecessary visible numbering.
 
-## 13. Navigation
+## 13. First release scope and navigation
+The first release must present the splash screen and all primary modules from the first launch. These modules may be delivered in staged implementation increments, but none is to be omitted from the first-release product scope or hidden as a later product edition.
+
 1. Home / Main Agent.
-2. Personal Agent (Admin only).
-3. Progarash.Tech (Student Mode).
-4. Protech.Edu. (General Education).
-5. Earning & Microjobs (Admin, Student and Parent views).
-6. Study Abroad & Global Opportunities (independent top-level section).
-7. Integrations / Connected Tools (Admin settings).
-8. Security, approvals and audit history (Admin settings).
+2. Writing & Content (draft, edit, organize and copy text; cloud sync only after secure storage is implemented).
+3. Personal Agent (Admin only).
+4. Progarash.Tech (Student Mode).
+5. Protech.Edu. (General Education).
+6. English Courses (British Council free resources and clearly labelled paid/free options).
+7. Earning & Microjobs (Admin, Student and Parent views).
+8. Study Abroad & Global Opportunities (independent top-level section with Scholarships as a core feature).
+9. Integrations / Connected Tools (Admin settings).
+10. Security, approvals and audit history (Admin settings).
 
 ## 14. Delivery phases
 Phase 0 — Inventory existing Android, Apps Script, Sheets and workflow files; document baseline and regression tests; keep main unchanged.
