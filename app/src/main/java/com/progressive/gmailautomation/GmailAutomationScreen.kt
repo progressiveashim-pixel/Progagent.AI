@@ -1,0 +1,81 @@
+package com.progressive.gmailautomation
+
+import android.content.Context
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+
+@Composable
+fun AutomationScreen() {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("automation", Context.MODE_PRIVATE) }
+    var endpoint by remember { mutableStateOf(prefs.getString("endpoint", "") ?: "") }
+    var token by remember { mutableStateOf(prefs.getString("token", "") ?: "") }
+    var recipient by remember { mutableStateOf("") }
+    var subject by remember { mutableStateOf("Progressive automation test") }
+    var message by remember { mutableStateOf("This is a test email from Progressive Mail Automation.") }
+    var result by remember { mutableStateOf("Configure your Apps Script Web App URL and access key to begin.") }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val client = remember { OkHttpClient() }
+
+    fun callApi(action: String, extra: JSONObject = JSONObject()) {
+        if (endpoint.isBlank() || token.isBlank()) {
+            result = "Please enter the Web App URL and access key."
+            return
+        }
+        prefs.edit().putString("endpoint", endpoint.trim()).putString("token", token).apply()
+        busy = true
+        result = "Working…"
+        scope.launch {
+            val responseText = withContext(Dispatchers.IO) {
+                try {
+                    val payload = JSONObject().put("key", token).put("action", action)
+                    val keys = extra.keys()
+                    while (keys.hasNext()) { val key = keys.next(); payload.put(key, extra.get(key)) }
+                    val body = payload.toString().toRequestBody("application/json".toMediaType())
+                    val request = Request.Builder().url(endpoint.trim()).post(body).build()
+                    client.newCall(request).execute().use { it.body?.string() ?: "Empty response" }
+                } catch (error: Exception) { "Request failed: ${error.message}" }
+            }
+            result = responseText
+            busy = false
+        }
+    }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Progressive", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        Text("Gmail Automation", style = MaterialTheme.typography.headlineMedium)
+        Text("Control your Google Sheets → Gmail alerts workflow.")
+        OutlinedTextField(endpoint, { endpoint = it }, label = { Text("Apps Script Web App URL") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(token, { token = it }, label = { Text("Access key") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        Button(onClick = { prefs.edit().putString("endpoint", endpoint.trim()).putString("token", token).apply(); callApi("status") }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Save & Check Connection") }
+        HorizontalDivider()
+        Text("Test Email", style = MaterialTheme.typography.titleLarge)
+        OutlinedTextField(recipient, { recipient = it }, label = { Text("Recipient email") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(subject, { subject = it }, label = { Text("Subject") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(message, { message = it }, label = { Text("Message") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
+        Button(onClick = { callApi("testEmail", JSONObject().put("to", recipient).put("subject", subject).put("message", message)) }, enabled = !busy && recipient.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Send Test Email") }
+        HorizontalDivider()
+        Text("Automation Controls", style = MaterialTheme.typography.titleLarge)
+        Button(onClick = { callApi("processPending") }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Process Pending Sheet Rows") }
+        OutlinedButton(onClick = { callApi("status") }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Refresh Status") }
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        Text("Activity / Response", style = MaterialTheme.typography.titleMedium)
+        Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) { Text(result, Modifier.padding(12.dp)) }
+        Text("Security: the app does not ask for your Gmail password. Keep your access key private.", style = MaterialTheme.typography.bodySmall)
+    }
+}
