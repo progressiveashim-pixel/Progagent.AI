@@ -32,7 +32,7 @@ function authorizeAdmin_(sessionToken) {
   const apiUrl = PropertiesService.getScriptProperties().getProperty("AUTH_API_URL");
   if (!apiUrl || !sessionToken) return {ok:false, error:"Missing Admin session or AUTH_API_URL"};
   try {
-    const response = UrlFetchApp.fetch(apiUrl.replace(/\\/$/, "") + "/auth/introspect", {
+    const response = UrlFetchApp.fetch((apiUrl.endsWith("/") ? apiUrl.slice(0, -1) : apiUrl) + "/auth/introspect", {
       method: "post",
       contentType: "application/json",
       payload: JSON.stringify({token: String(sessionToken)}),
