@@ -35,7 +35,7 @@ fun AutomationScreen(sessionToken: String) {
     var recipient by remember { mutableStateOf("") }
     var subject by remember { mutableStateOf("Progressive automation test") }
     var message by remember { mutableStateOf("This is a test email from Progressive Mail Automation.") }
-    var result by remember { mutableStateOf("Configure your Apps Script Web App URL and access key to begin.") }
+    var result by remember { mutableStateOf("Configure the Apps Script Web App URL to begin.") }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val client = remember { OkHttpClient() }
