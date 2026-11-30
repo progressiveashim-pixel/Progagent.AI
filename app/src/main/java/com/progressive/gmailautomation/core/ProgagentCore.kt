@@ -76,9 +76,8 @@ class IndependentTaskRegistry(private val maxConcurrent: Int = 3) {
     @Synchronized
     fun update(taskId: String, transform: (AgentTask) -> AgentTask): AgentTask {
         val current = requireNotNull(tasks[taskId]) { "Unknown task: $taskId" }
-        val updated = transform(current).copy(
-            progressPercent = transform(current).progressPercent.coerceIn(0, 100)
-        )
+        val candidate = transform(current)
+        val updated = candidate.copy(progressPercent = candidate.progressPercent.coerceIn(0, 100))
         tasks[taskId] = updated
         return updated
     }
