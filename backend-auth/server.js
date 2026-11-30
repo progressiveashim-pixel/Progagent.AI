@@ -155,8 +155,8 @@ app.post("/auth/google", async (req, res) => {
       name: String(payload.name || ""),
       picture: String(payload.picture || ""),
       role,
-      minor: existing ? undefined : minor,
-      consentAt: existing ? undefined : consentAt,
+      minor,
+      consentAt,
       now
     });
 
