@@ -1,7 +1,7 @@
 /**
  * Progressive Gmail Automation backend.
  * Configure Script Properties:
- * API_KEY = a long random secret
+ * AUTH_API_URL = your deployed PROGAGENT.AI Auth API base URL
  * SPREADSHEET_ID = your Google Sheet ID
  *
  * Sheet "Alerts" columns: To | Subject | Message | Status
@@ -10,9 +10,8 @@
 function doPost(e) {
   try {
     const data = JSON.parse((e && e.postData && e.postData.contents) || "{}");
-    const props = PropertiesService.getScriptProperties();
-    const expected = props.getProperty("API_KEY");
-    if (!expected || data.key !== expected) return json_({ok:false, error:"Unauthorized"});
+    const auth = authorizeAdmin_(data.sessionToken);
+    if (!auth.ok) return json_({ok:false, error:auth.error || "Admin authentication required"});
     const action = data.action || "status";
     if (action === "status") return json_({ok:true, service:"Progressive Gmail Automation", status:"connected"});
     if (action === "testEmail") {
@@ -26,6 +25,26 @@ function doPost(e) {
     return json_({ok:false,error:"Unknown action"});
   } catch (err) {
     return json_({ok:false,error:String(err)});
+  }
+}
+
+function authorizeAdmin_(sessionToken) {
+  const apiUrl = PropertiesService.getScriptProperties().getProperty("AUTH_API_URL");
+  if (!apiUrl || !sessionToken) return {ok:false, error:"Missing Admin session or AUTH_API_URL"};
+  try {
+    const response = UrlFetchApp.fetch(apiUrl.replace(/\\/$/, "") + "/auth/introspect", {
+      method: "post",
+      contentType: "application/json",
+      payload: JSON.stringify({token: String(sessionToken)}),
+      muteHttpExceptions: true
+    });
+    if (response.getResponseCode() !== 200) return {ok:false, error:"Admin session is invalid or expired"};
+    const result = JSON.parse(response.getContentText() || "{}");
+    return result.ok === true && result.role === "ADMIN"
+      ? {ok:true}
+      : {ok:false, error:"Admin access required"};
+  } catch (err) {
+    return {ok:false, error:"Could not verify Admin session"};
   }
 }
 
