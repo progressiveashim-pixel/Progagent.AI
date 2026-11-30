@@ -31,7 +31,11 @@ class MainActivity : ComponentActivity() {
 fun AutomationScreen() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("automation", 0) }
-    var endpoint by remember { mutableStateOf(prefs.getString("endpoint", "") ?: "") }
+    var endpoint by remember {
+        // Remove any API key saved by an older app version.
+        prefs.edit().remove("token").apply()
+        mutableStateOf(prefs.getString("endpoint", "") ?: "")
+    }
     // Keep the API key in memory only; do not write it to SharedPreferences.
     var token by remember { mutableStateOf("") }
     var recipient by remember { mutableStateOf("") }
