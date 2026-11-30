@@ -4,7 +4,7 @@
  * AUTH_API_URL = your deployed PROGAGENT.AI Auth API base URL
  * SPREADSHEET_ID = your Google Sheet ID
  *
- * Sheet "Alerts" columns: To | Subject | Message | Status
+ * Sheet "Alerts" columns: To | Subject | Message | Status | Approval (must be APPROVED before sending)
  * Sheet "Automation_Log" columns: Timestamp | To | Subject | Result
  */
 function doPost(e) {
