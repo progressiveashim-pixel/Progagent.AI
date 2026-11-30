@@ -110,19 +110,6 @@ app.post("/auth/google", async (req, res) => {
     if (typeof idToken !== "string" || typeof nonce !== "string" || nonce.length < 16) {
       return jsonError(res, 400, "A Google ID token and valid sign-in nonce are required.");
     }
-    if (![ROLES.STUDENT, ROLES.PARENT].includes(requestedRole)) {
-      return jsonError(res, 400, "Choose Student or Parent for a new account.");
-    }
-    if (!["UNDER_18", "18_PLUS"].includes(ageGroup)) {
-      return jsonError(res, 400, "Choose the appropriate age group.");
-    }
-    if (ageGroup === "UNDER_18" && requestedRole !== ROLES.STUDENT) {
-      return jsonError(res, 400, "Under-18 accounts must use the Student role.");
-    }
-    if (ageGroup === "UNDER_18" && guardianConsent !== true) {
-      return jsonError(res, 400, "Guardian consent is required before creating an under-18 student account.");
-    }
-
     const ticket = await googleClient.verifyIdToken({
       idToken,
       audience: process.env.GOOGLE_WEB_CLIENT_ID
@@ -134,10 +121,27 @@ app.post("/auth/google", async (req, res) => {
 
     const email = String(payload.email || "").toLowerCase();
     const now = new Date().toISOString();
-    const existing = db.prepare("SELECT role FROM users WHERE google_sub = ?").get(payload.sub);
-    const role = adminEmails().has(email) ? ROLES.ADMIN : (existing?.role || requestedRole);
-    const minor = ageGroup === "UNDER_18" ? 1 : 0;
-    const consentAt = minor && guardianConsent === true ? now : null;
+    const existing = db.prepare("SELECT role,is_minor,guardian_consent_at FROM users WHERE google_sub = ?").get(payload.sub);
+    const isAllowlistedAdmin = adminEmails().has(email);
+    if (!isAllowlistedAdmin && (!isAllowedRole(requestedRole) || ![ROLES.STUDENT, ROLES.PARENT].includes(requestedRole))) {
+      return jsonError(res, 400, "Choose Student or Parent for a new account.");
+    }
+    if (!existing && !isAllowlistedAdmin) {
+      if (!["UNDER_18", "18_PLUS"].includes(ageGroup)) {
+        return jsonError(res, 400, "Choose the appropriate age group.");
+      }
+      if (ageGroup === "UNDER_18" && requestedRole !== ROLES.STUDENT) {
+        return jsonError(res, 400, "Under-18 accounts must use the Student role.");
+      }
+      if (ageGroup === "UNDER_18" && guardianConsent !== true) {
+        return jsonError(res, 400, "Guardian consent is required before creating an under-18 student account.");
+      }
+    }
+    const role = isAllowlistedAdmin ? ROLES.ADMIN :
+      (existing && existing.role !== ROLES.ADMIN ? existing.role : requestedRole);
+    const minor = existing ? existing.is_minor : (ageGroup === "UNDER_18" ? 1 : 0);
+    const consentAt = existing ? existing.guardian_consent_at :
+      (minor && guardianConsent === true ? now : null);
 
     db.prepare(`
       INSERT INTO users (google_sub,email,name,picture,role,is_minor,guardian_consent_at,created_at,updated_at)
@@ -173,6 +177,15 @@ app.post("/auth/google", async (req, res) => {
     console.error("Google authentication failed:", error.message);
     return jsonError(res, 401, "Google sign-in failed. Check OAuth configuration and try again.");
   }
+});
+
+app.post("/auth/introspect", (req, res) => {
+  if (typeof req.body?.token !== "string") return jsonError(res, 401, "Authentication required.");
+  req.headers.authorization = "Bearer " + req.body.token;
+  return authenticate(req, res, () => {
+    if (!hasRole(req.user, ROLES.ADMIN)) return jsonError(res, 403, "Admin access required.");
+    return res.json({ ok: true, role: req.user.role, email: req.user.email });
+  });
 });
 
 app.get("/auth/me", authenticate, (req, res) => res.json({ ok: true, user: req.user }));
