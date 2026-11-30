@@ -1,0 +1,243 @@
+const crypto = require("node:crypto");
+const path = require("node:path");
+const express = require("express");
+const cors = require("cors");
+const helmet = require("helmet");
+const rateLimit = require("express-rate-limit");
+const Database = require("better-sqlite3");
+const { OAuth2Client } = require("google-auth-library");
+const jwt = require("jsonwebtoken");
+const { ROLES, hasRole, isAllowedRole } = require("./authz");
+
+const requiredEnv = ["GOOGLE_WEB_CLIENT_ID", "SESSION_SECRET"];
+for (const key of requiredEnv) {
+  if (!process.env[key]) throw new Error(`Missing required environment variable: ${key}`);
+}
+if (process.env.SESSION_SECRET.length < 32) {
+  throw new Error("SESSION_SECRET must be at least 32 characters.");
+}
+
+const app = express();
+const googleClient = new OAuth2Client(process.env.GOOGLE_WEB_CLIENT_ID);
+const db = new Database(process.env.DATABASE_PATH || path.join(__dirname, "progagent-auth.sqlite"));
+db.pragma("journal_mode = WAL");
+db.pragma("foreign_keys = ON");
+db.exec(`
+  CREATE TABLE IF NOT EXISTS users (
+    google_sub TEXT PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL DEFAULT '',
+    picture TEXT NOT NULL DEFAULT '',
+    role TEXT NOT NULL CHECK(role IN ('ADMIN','STUDENT','PARENT')),
+    is_minor INTEGER NOT NULL DEFAULT 0,
+    guardian_consent_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS sessions (
+    jti TEXT PRIMARY KEY,
+    google_sub TEXT NOT NULL REFERENCES users(google_sub),
+    expires_at INTEGER NOT NULL,
+    revoked_at TEXT
+  );
+  CREATE TABLE IF NOT EXISTS approval_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    requester_sub TEXT NOT NULL REFERENCES users(google_sub),
+    action TEXT NOT NULL CHECK(action IN ('SHARE','SEND','DELETE','PUBLISH')),
+    target TEXT NOT NULL,
+    details TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','APPROVED','REJECTED')),
+    reviewer_sub TEXT REFERENCES users(google_sub),
+    review_note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    reviewed_at TEXT
+  );
+`);
+
+app.disable("x-powered-by");
+app.use(helmet());
+app.use(express.json({ limit: "32kb" }));
+app.use(cors({
+  origin: (process.env.ALLOWED_ORIGINS || "").split(",").map(x => x.trim()).filter(Boolean),
+  methods: ["GET", "POST"],
+  allowedHeaders: ["Content-Type", "Authorization"]
+}));
+
+const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: "draft-7", legacyHeaders: false });
+app.use("/auth/google", authLimiter);
+
+function jsonError(res, status, error) {
+  return res.status(status).json({ ok: false, error });
+}
+
+function adminEmails() {
+  return new Set((process.env.ADMIN_EMAILS || "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean));
+}
+
+function authenticate(req, res, next) {
+  const header = req.get("authorization") || "";
+  const match = header.match(/^Bearer\s+(.+)$/i);
+  if (!match) return jsonError(res, 401, "Authentication required.");
+  try {
+    const claims = jwt.verify(match[1], process.env.SESSION_SECRET, {
+      issuer: "progagent-auth",
+      audience: "progagent-mobile"
+    });
+    const session = db.prepare("SELECT jti FROM sessions WHERE jti = ? AND revoked_at IS NULL AND expires_at > ?")
+      .get(claims.jti, Math.floor(Date.now() / 1000));
+    if (!session) return jsonError(res, 401, "Session expired or signed out.");
+    const user = db.prepare("SELECT google_sub AS sub, email, name, picture, role, is_minor AS isMinor FROM users WHERE google_sub = ?")
+      .get(claims.sub);
+    if (!user) return jsonError(res, 401, "Account not found.");
+    req.user = user;
+    req.sessionJti = claims.jti;
+    next();
+  } catch (_) {
+    return jsonError(res, 401, "Invalid or expired session.");
+  }
+}
+
+function requireAdmin(req, res, next) {
+  if (!hasRole(req.user, ROLES.ADMIN)) return jsonError(res, 403, "Admin access required.");
+  next();
+}
+
+app.get("/health", (_req, res) => res.json({ ok: true, service: "PROGAGENT.AI Auth API" }));
+
+app.post("/auth/google", async (req, res) => {
+  try {
+    const { idToken, nonce, requestedRole, ageGroup, guardianConsent } = req.body || {};
+    if (typeof idToken !== "string" || typeof nonce !== "string" || nonce.length < 16) {
+      return jsonError(res, 400, "A Google ID token and valid sign-in nonce are required.");
+    }
+    if (![ROLES.STUDENT, ROLES.PARENT].includes(requestedRole)) {
+      return jsonError(res, 400, "Choose Student or Parent for a new account.");
+    }
+    if (!["UNDER_18", "18_PLUS"].includes(ageGroup)) {
+      return jsonError(res, 400, "Choose the appropriate age group.");
+    }
+    if (ageGroup === "UNDER_18" && requestedRole !== ROLES.STUDENT) {
+      return jsonError(res, 400, "Under-18 accounts must use the Student role.");
+    }
+    if (ageGroup === "UNDER_18" && guardianConsent !== true) {
+      return jsonError(res, 400, "Guardian consent is required before creating an under-18 student account.");
+    }
+
+    const ticket = await googleClient.verifyIdToken({
+      idToken,
+      audience: process.env.GOOGLE_WEB_CLIENT_ID
+    });
+    const payload = ticket.getPayload();
+    if (!payload || !payload.sub || payload.email_verified !== true || payload.nonce !== nonce) {
+      return jsonError(res, 401, "Google identity could not be verified.");
+    }
+
+    const email = String(payload.email || "").toLowerCase();
+    const now = new Date().toISOString();
+    const existing = db.prepare("SELECT role FROM users WHERE google_sub = ?").get(payload.sub);
+    const role = adminEmails().has(email) ? ROLES.ADMIN : (existing?.role || requestedRole);
+    const minor = ageGroup === "UNDER_18" ? 1 : 0;
+    const consentAt = minor && guardianConsent === true ? now : null;
+
+    db.prepare(`
+      INSERT INTO users (google_sub,email,name,picture,role,is_minor,guardian_consent_at,created_at,updated_at)
+      VALUES (@sub,@email,@name,@picture,@role,@minor,@consentAt,@now,@now)
+      ON CONFLICT(google_sub) DO UPDATE SET
+        email=excluded.email, name=excluded.name, picture=excluded.picture,
+        role=excluded.role, updated_at=excluded.updated_at
+    `).run({
+      sub: payload.sub,
+      email,
+      name: String(payload.name || ""),
+      picture: String(payload.picture || ""),
+      role,
+      minor: existing ? undefined : minor,
+      consentAt: existing ? undefined : consentAt,
+      now
+    });
+
+    const jti = crypto.randomUUID();
+    const expiresAt = Math.floor(Date.now() / 1000) + 8 * 60 * 60;
+    const sessionToken = jwt.sign({ sub: payload.sub, role, jti }, process.env.SESSION_SECRET, {
+      expiresIn: "8h",
+      issuer: "progagent-auth",
+      audience: "progagent-mobile"
+    });
+    db.prepare("INSERT INTO sessions (jti,google_sub,expires_at) VALUES (?,?,?)")
+      .run(jti, payload.sub, expiresAt);
+
+    const user = db.prepare("SELECT google_sub AS sub,email,name,picture,role,is_minor AS isMinor FROM users WHERE google_sub = ?")
+      .get(payload.sub);
+    return res.json({ ok: true, token: sessionToken, expiresIn: 28800, user });
+  } catch (error) {
+    console.error("Google authentication failed:", error.message);
+    return jsonError(res, 401, "Google sign-in failed. Check OAuth configuration and try again.");
+  }
+});
+
+app.get("/auth/me", authenticate, (req, res) => res.json({ ok: true, user: req.user }));
+
+app.post("/auth/signout", authenticate, (req, res) => {
+  db.prepare("UPDATE sessions SET revoked_at = ? WHERE jti = ?").run(new Date().toISOString(), req.sessionJti);
+  return res.json({ ok: true });
+});
+
+app.get("/admin/agent", authenticate, requireAdmin, (_req, res) => {
+  res.json({ ok: true, access: "ADMIN_PERSONAL_AGENT" });
+});
+
+app.post("/actions/request", authenticate, (req, res) => {
+  const { action, target, details = "" } = req.body || {};
+  if (!["SHARE", "SEND", "DELETE", "PUBLISH"].includes(action)) {
+    return jsonError(res, 400, "Unsupported sensitive action.");
+  }
+  if (typeof target !== "string" || !target.trim() || target.length > 500 ||
+      typeof details !== "string" || details.length > 4000) {
+    return jsonError(res, 400, "A valid target and short description are required.");
+  }
+  const result = db.prepare(`
+    INSERT INTO approval_requests (requester_sub,action,target,details,created_at)
+    VALUES (?,?,?,?,?)
+  `).run(req.user.sub, action, target.trim(), details, new Date().toISOString());
+  res.status(201).json({ ok: true, requestId: result.lastInsertRowid, status: "PENDING_ADMIN_APPROVAL" });
+});
+
+app.get("/admin/approvals", authenticate, requireAdmin, (_req, res) => {
+  const rows = db.prepare(`
+    SELECT a.id,a.action,a.target,a.details,a.status,a.created_at AS createdAt,
+           u.email AS requesterEmail
+    FROM approval_requests a JOIN users u ON u.google_sub=a.requester_sub
+    ORDER BY a.id DESC LIMIT 100
+  `).all();
+  res.json({ ok: true, requests: rows });
+});
+
+app.post("/admin/approvals/:id/decision", authenticate, requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  const { decision, note = "" } = req.body || {};
+  if (!Number.isSafeInteger(id) || id < 1 || !["APPROVE", "REJECT"].includes(decision)) {
+    return jsonError(res, 400, "Invalid approval decision.");
+  }
+  const request = db.prepare("SELECT id,status,requester_sub FROM approval_requests WHERE id = ?").get(id);
+  if (!request) return jsonError(res, 404, "Approval request not found.");
+  if (request.status !== "PENDING") return jsonError(res, 409, "This request has already been reviewed.");
+  if (request.requester_sub === req.user.sub) return jsonError(res, 403, "A requester cannot approve their own action.");
+  const status = decision === "APPROVE" ? "APPROVED" : "REJECTED";
+  db.prepare(`
+    UPDATE approval_requests SET status=?,reviewer_sub=?,review_note=?,reviewed_at=?
+    WHERE id=? AND status='PENDING'
+  `).run(status, req.user.sub, String(note).slice(0, 1000), new Date().toISOString(), id);
+  res.json({ ok: true, status });
+});
+
+app.use((err, _req, res, _next) => {
+  console.error("Unhandled API error:", err.message);
+  res.status(500).json({ ok: false, error: "Internal server error." });
+});
+
+if (require.main === module) {
+  const port = Number(process.env.PORT || 8080);
+  app.listen(port, () => console.log(`PROGAGENT.AI Auth API listening on ${port}`));
+}
+
+module.exports = { app, db, authenticate, requireAdmin };
