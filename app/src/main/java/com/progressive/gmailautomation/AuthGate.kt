@@ -68,10 +68,6 @@ fun AuthGate() {
             message = "Setup required: configure GOOGLE_WEB_CLIENT_ID and AUTH_API_BASE_URL in Gradle properties."
             return
         }
-        if (ageGroup == "UNDER_18" && !guardianConsent) {
-            message = "A parent or guardian must review and consent before an under-18 student account is created."
-            return
-        }
         busy = true
         message = "Opening Google sign-in…"
         scope.launch {
