@@ -193,7 +193,7 @@ fun AuthGate() {
                 }
                 Text(message, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
                 Text(
-                    "Google passwords are never requested or stored by PROGAGENT.AI. Your role is checked by the server.",
+                    "Privacy: PROGAGENT.AI receives your verified Google email and basic profile details to create your account. App sessions expire after 8 hours and can be revoked when you sign out. Google passwords are never requested or stored.",
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(top = 12.dp)
                 )
