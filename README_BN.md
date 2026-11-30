@@ -69,7 +69,7 @@ Deploy `backend/Code.gs` as a Google Apps Script Web App. In Apps Script → Pro
 - `AUTH_API_URL`: the base URL of the deployed authentication API (without a trailing slash).
 - `SPREADSHEET_ID`: the ID of the spreadsheet containing the `Alerts` sheet.
 
-The Apps Script calls `POST /auth/introspect` for every mobile request and proceeds only when the session is valid and the server confirms the `ADMIN` role. The old shared API key field has been removed from the Android flow.
+The Apps Script calls `POST /auth/introspect` for every mobile request and proceeds only when the session is valid and the server confirms the `ADMIN` role. The old shared API key field has been removed from the Android flow. Scheduled Gmail rows are sent only when the fifth `Approval` column is explicitly set to `APPROVED`.
 
 For the hourly trigger, run `installHourlyTrigger` once in the Apps Script editor and authorize it. The scheduled trigger runs under the script owner's authorization; keep Apps Script project access restricted to trusted maintainers.
 
