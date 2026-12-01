@@ -101,7 +101,8 @@ function createAgentRouter({ db, authenticate, requireAdmin }) {
       db.prepare("INSERT OR IGNORE INTO agent_conversations (id,admin_sub,title,created_at,updated_at) VALUES (?,?,?,?,?)")
         .run(id, req.user.sub, messages[messages.length - 1].content.slice(0, 80), now, now);
       const ask = provider === "gemini" ? askGemini : askClaude;
-      const memoryNotes = db.prepare("SELECT note FROM agent_memory WHERE admin_sub=? ORDER BY id DESC LIMIT 20").all(req.user.sub).map(row => row.note);\n      const answer = await ask(messages, memoryNotes);
+      const memoryNotes = db.prepare("SELECT note FROM agent_memory WHERE admin_sub=? ORDER BY id DESC LIMIT 20").all(req.user.sub).map(row => row.note);
+      const answer = await ask(messages, memoryNotes);
       const insert = db.prepare("INSERT INTO agent_messages (conversation_id,role,content,created_at) VALUES (?,?,?,?)");
       const tx = db.transaction(() => {
         for (const m of messages.slice(-10)) insert.run(id, m.role, m.content, now);
