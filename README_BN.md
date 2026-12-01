@@ -27,7 +27,15 @@ Required environment variables:
 | `PORT` | Optional server port; defaults to 8080 |
 | `ALLOWED_ORIGINS` | Optional comma-separated web origins; native Android calls do not require CORS |
 
-Set the Admin allowlist to this exact value in the hosting environment:\n\n```text\nADMIN_EMAILS=Progressiveashim@gmail.com\n```\n\nThe server refuses to start if this variable is missing or contains any additional address. All other Gmail accounts can only receive the existing `STUDENT` or `PARENT` roles.\n\nFrom the `backend-auth` directory run:
+Set the Admin allowlist to this exact value in the hosting environment:
+
+```text
+ADMIN_EMAILS=Progressiveashim@gmail.com
+```
+
+The server refuses to start if this variable is missing or contains any additional address. All other Gmail accounts can only receive the existing `STUDENT` or `PARENT` roles.
+
+From the `backend-auth` directory run:
 
 ```bash
 npm install
