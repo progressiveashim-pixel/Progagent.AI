@@ -7,6 +7,7 @@ const rateLimit = require("express-rate-limit");
 const Database = require("better-sqlite3");
 const { OAuth2Client } = require("google-auth-library");
 const jwt = require("jsonwebtoken");
+const { createAgentRouter } = require("./agent-runtime");
 const { ROLES, hasRole, isAllowedRole, normalizeAdminEmails, isSoleAdminEmailConfigured, SOLE_ADMIN_EMAIL } = require("./authz");
 
 const requiredEnv = ["GOOGLE_WEB_CLIENT_ID", "SESSION_SECRET", "ADMIN_EMAILS"];
@@ -62,7 +63,7 @@ app.use(helmet());
 app.use(express.json({ limit: "32kb" }));
 app.use(cors({
   origin: (process.env.ALLOWED_ORIGINS || "").split(",").map(x => x.trim()).filter(Boolean),
-  methods: ["GET", "POST"],
+  methods: ["GET", "POST", "DELETE"],
   allowedHeaders: ["Content-Type", "Authorization"]
 }));
 
