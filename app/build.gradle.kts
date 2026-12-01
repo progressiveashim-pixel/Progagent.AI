@@ -5,9 +5,9 @@ plugins {
 }
 
 val googleWebClientId = project.findProperty("GOOGLE_WEB_CLIENT_ID") as String?
-    ?: "YOUR_WEB_CLIENT_ID.apps.googleusercontent.com"
+    ?: ""
 val authApiBaseUrl = project.findProperty("AUTH_API_BASE_URL") as String?
-    ?: "https://YOUR_AUTH_API_HOST"
+    ?: ""
 
 android {
     namespace = "com.progressive.gmailautomation"

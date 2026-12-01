@@ -7,9 +7,9 @@ const rateLimit = require("express-rate-limit");
 const Database = require("better-sqlite3");
 const { OAuth2Client } = require("google-auth-library");
 const jwt = require("jsonwebtoken");
-const { ROLES, hasRole, isAllowedRole } = require("./authz");
+const { ROLES, hasRole, isAllowedRole, normalizeAdminEmails, isSoleAdminEmailConfigured, SOLE_ADMIN_EMAIL } = require("./authz");
 
-const requiredEnv = ["GOOGLE_WEB_CLIENT_ID", "SESSION_SECRET"];
+const requiredEnv = ["GOOGLE_WEB_CLIENT_ID", "SESSION_SECRET", "ADMIN_EMAILS"];
 for (const key of requiredEnv) {
   if (!process.env[key]) throw new Error(`Missing required environment variable: ${key}`);
 }

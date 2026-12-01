@@ -22,12 +22,12 @@ Required environment variables:
 | --- | --- |
 | `GOOGLE_WEB_CLIENT_ID` | Google OAuth **Web application** client ID used as the ID-token audience |
 | `SESSION_SECRET` | Random secret of at least 32 characters; keep it private |
-| `ADMIN_EMAILS` | Comma-separated exact email addresses allowed to receive Admin role |
+| `ADMIN_EMAILS` | Must be exactly `Progressiveashim@gmail.com` (case-insensitive); no additional Admin addresses are accepted |
 | `DATABASE_PATH` | Optional path on persistent storage for the SQLite database |
 | `PORT` | Optional server port; defaults to 8080 |
 | `ALLOWED_ORIGINS` | Optional comma-separated web origins; native Android calls do not require CORS |
 
-From the `backend-auth` directory run:
+Set the Admin allowlist to this exact value in the hosting environment:\n\n```text\nADMIN_EMAILS=Progressiveashim@gmail.com\n```\n\nThe server refuses to start if this variable is missing or contains any additional address. All other Gmail accounts can only receive the existing `STUDENT` or `PARENT` roles.\n\nFrom the `backend-auth` directory run:
 
 ```bash
 npm install
@@ -53,7 +53,7 @@ Use the Google Cloud project's OAuth client configuration for the Android packag
 
 ## 3. Configure the Android app
 
-Set these properties in your **user-level** Gradle properties file (not in the repository):
+Set these properties in your **user-level** Gradle properties file (not in the repository). Empty values are used when either property is absent, and sign-in remains disabled until both are configured:
 
 ```properties
 GOOGLE_WEB_CLIENT_ID=YOUR_WEB_CLIENT_ID.apps.googleusercontent.com

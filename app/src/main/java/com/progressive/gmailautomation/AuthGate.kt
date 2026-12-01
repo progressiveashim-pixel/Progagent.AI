@@ -36,6 +36,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.security.SecureRandom
+import java.util.concurrent.TimeUnit
 
 private data class AuthUser(
     val email: String,
@@ -48,7 +49,7 @@ private data class AuthUser(
 fun AuthGate() {
     val context = LocalContext.current
     val credentialManager = remember { CredentialManager.create(context) }
-    val client = remember { OkHttpClient() }
+    val client = remember { OkHttpClient.Builder().callTimeout(5, TimeUnit.SECONDS).connectTimeout(5, TimeUnit.SECONDS).readTimeout(5, TimeUnit.SECONDS).build() }
     val scope = rememberCoroutineScope()
     var selectedRole by remember { mutableStateOf("STUDENT") }
     var ageGroup by remember { mutableStateOf("UNDER_18") }
@@ -125,8 +126,12 @@ fun AuthGate() {
         }
     }
 
-    fun signOut() {
+    fun signOut(switchGoogleAccount: Boolean = false) {
         val token = sessionToken
+        // Clear the app's local identity immediately; network revocation is best-effort.
+        sessionToken = null
+        user = null
+        guardianConsent = false
         busy = true
         scope.launch {
             try {
@@ -142,18 +147,20 @@ fun AuthGate() {
                     }
                 }
             } catch (_: Exception) {
-                // Local sign-out still clears the in-memory session if the network is unavailable.
+                // Server revocation is best-effort; the local app session is already cleared.
             }
             try {
                 credentialManager.clearCredentialState(ClearCredentialStateRequest())
-            } catch (_: ClearCredentialException) {
-                // Clearing provider state is best-effort; the app session is still cleared below.
+            } catch (_: Exception) {
+                // Provider state clearing is best-effort and must never block local sign-out.
             }
-            sessionToken = null
-            user = null
-            guardianConsent = false
-            message = "You have signed out."
+            message = if (switchGoogleAccount) {
+                "Choose the Google account you want to use."
+            } else {
+                "You have signed out."
+            }
             busy = false
+            if (switchGoogleAccount) signIn()
         }
     }
 
@@ -210,7 +217,15 @@ fun AuthGate() {
                     Text(signedInUser.name.ifBlank { "Administrator" }, style = MaterialTheme.typography.titleMedium)
                     Text(signedInUser.email + " • ADMIN", style = MaterialTheme.typography.bodySmall)
                 }
-                OutlinedButton(onClick = { signOut() }, enabled = !busy) { Text("Sign out") }
+                Column(horizontalAlignment = Alignment.End) {
+                    OutlinedButton(onClick = { signOut(switchGoogleAccount = true) }, enabled = !busy) {
+                        Text("Switch Google Account")
+                    }
+                    OutlinedButton(onClick = { signOut(switchGoogleAccount = true) }, enabled = !busy) {
+                Text("Switch Google Account")
+            }
+            OutlinedButton(onClick = { signOut() }, enabled = !busy) { Text("Sign out") }
+                }
             }
             HorizontalDivider()
             // Existing Gmail automation is shown only after the server has assigned the ADMIN role.
