@@ -16,6 +16,9 @@ for (const key of requiredEnv) {
 if (process.env.SESSION_SECRET.length < 32) {
   throw new Error("SESSION_SECRET must be at least 32 characters.");
 }
+if (!isSoleAdminEmailConfigured(process.env.ADMIN_EMAILS)) {
+  throw new Error(`ADMIN_EMAILS must contain only ${SOLE_ADMIN_EMAIL}.`);
+}
 
 const app = express();
 const googleClient = new OAuth2Client(process.env.GOOGLE_WEB_CLIENT_ID);
@@ -71,7 +74,7 @@ function jsonError(res, status, error) {
 }
 
 function adminEmails() {
-  return new Set((process.env.ADMIN_EMAILS || "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean));
+  return normalizeAdminEmails(process.env.ADMIN_EMAILS);
 }
 
 function authenticate(req, res, next) {
@@ -119,7 +122,10 @@ app.post("/auth/google", async (req, res) => {
       return jsonError(res, 401, "Google identity could not be verified.");
     }
 
-    const email = String(payload.email || "").toLowerCase();
+    const email = String(payload.email || "").trim().toLowerCase();
+    if (!email.endsWith("@gmail.com")) {
+      return jsonError(res, 403, "Please sign in with a Gmail address.");
+    }
     const now = new Date().toISOString();
     const existing = db.prepare("SELECT role,is_minor,guardian_consent_at FROM users WHERE google_sub = ?").get(payload.sub);
     const isAllowlistedAdmin = adminEmails().has(email);
