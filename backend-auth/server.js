@@ -7,6 +7,7 @@ const rateLimit = require("express-rate-limit");
 const Database = require("better-sqlite3");
 const { OAuth2Client } = require("google-auth-library");
 const jwt = require("jsonwebtoken");
+const { createAgentRouter } = require("./agent-runtime");
 const { ROLES, hasRole, isAllowedRole, normalizeAdminEmails, isSoleAdminEmailConfigured, SOLE_ADMIN_EMAIL } = require("./authz");
 
 const requiredEnv = ["GOOGLE_WEB_CLIENT_ID", "SESSION_SECRET", "ADMIN_EMAILS"];
@@ -62,7 +63,7 @@ app.use(helmet());
 app.use(express.json({ limit: "32kb" }));
 app.use(cors({
   origin: (process.env.ALLOWED_ORIGINS || "").split(",").map(x => x.trim()).filter(Boolean),
-  methods: ["GET", "POST"],
+  methods: ["GET", "POST", "DELETE"],
   allowedHeaders: ["Content-Type", "Authorization"]
 }));
 
@@ -109,7 +110,10 @@ app.get("/health", (_req, res) => res.json({ ok: true, service: "PROGAGENT.AI Au
 
 app.post("/auth/google", async (req, res) => {
   try {
-    const { idToken, nonce, requestedRole, ageGroup, guardianConsent } = req.body || {};
+    const { idToken, nonce, authIntent, requestedRole, ageGroup, guardianConsent } = req.body || {};
+    if (!["SIGN_UP", "SIGN_IN"].includes(authIntent)) {
+      return jsonError(res, 400, "Choose whether to create an account or sign in.");
+    }
     if (typeof idToken !== "string" || typeof nonce !== "string" || nonce.length < 16) {
       return jsonError(res, 400, "A Google ID token and valid sign-in nonce are required.");
     }
@@ -129,7 +133,16 @@ app.post("/auth/google", async (req, res) => {
     const now = new Date().toISOString();
     const existing = db.prepare("SELECT role,is_minor,guardian_consent_at FROM users WHERE google_sub = ?").get(payload.sub);
     const isAllowlistedAdmin = adminEmails().has(email);
-    if (!isAllowlistedAdmin && (!isAllowedRole(requestedRole) || ![ROLES.STUDENT, ROLES.PARENT].includes(requestedRole))) {
+
+    // Keep account creation and returning-user sign-in distinct, as in a conventional auth flow.
+    if (authIntent === "SIGN_IN" && !existing && !isAllowlistedAdmin) {
+      return jsonError(res, 404, "No account was found for this Google account. Choose Sign up first.");
+    }
+    if (authIntent === "SIGN_UP" && existing && !isAllowlistedAdmin) {
+      return jsonError(res, 409, "An account already exists. Choose Log in instead.");
+    }
+    if (authIntent === "SIGN_UP" && !isAllowlistedAdmin &&
+        (!isAllowedRole(requestedRole) || ![ROLES.STUDENT, ROLES.PARENT].includes(requestedRole))) {
       return jsonError(res, 400, "Choose Student or Parent for a new account.");
     }
     if (!existing && !isAllowlistedAdmin) {
