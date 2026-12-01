@@ -229,19 +229,24 @@ fun AuthGate() {
             AutomationScreen(sessionToken = sessionToken.orEmpty())
         }
     } else {
-        Column(
-            Modifier.fillMaxSize().padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Text("PROGAGENT.AI", style = MaterialTheme.typography.headlineMedium)
-            Text("Welcome, ${signedInUser.name.ifBlank { signedInUser.role.lowercase().replaceFirstChar { it.uppercase() } }}")
-            Text("Account: ${signedInUser.email}")
-            Text("Role: ${signedInUser.role}")
-            Text("Your account is active. Admin-only tools and private Admin data are not available to this role.")
-            OutlinedButton(onClick = { signOut(switchGoogleAccount = true) }, enabled = !busy) {
-                Text("Switch Google Account")
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.End
+            ) {
+                Column(horizontalAlignment = Alignment.End) {
+                    OutlinedButton(onClick = { signOut(switchGoogleAccount = true) }, enabled = !busy) {
+                        Text("Switch Google Account")
+                    }
+                    OutlinedButton(onClick = { signOut() }, enabled = !busy) { Text("Sign out") }
+                }
             }
-            OutlinedButton(onClick = { signOut() }, enabled = !busy) { Text("Sign out") }
+            HorizontalDivider()
+            LearningDashboard(
+                name = signedInUser.name,
+                email = signedInUser.email,
+                role = signedInUser.role
+            )
         }
     }
 }
