@@ -102,7 +102,6 @@ All protected routes require server-issued bearer sessions. Student and Parent a
 - Configure the real Google OAuth clients, backend hosting, persistent database, and Apps Script deployment before real-device end-to-end testing.
 - Android sign-in and backend authentication require real Google OAuth configuration and cannot be fully verified from source code alone.
 
-
 ## 6. Learning modes added
 
 - `Progarash.Tech` is the Progressive Student Mode and is selected by default for Student accounts.
@@ -110,10 +109,14 @@ All protected routes require server-issued bearer sessions. Student and Parent a
 - The student dashboard includes English learning, scholarship information, age-safe skills/project exploration, and a separate **Study Abroad & Global Opportunities** section.
 - The splash screen displays the approved PROGAGENT.AI branding and creator credit.
 
-The British Council LearnEnglish Teens destination is a free resource for ages 13–17:
-https://learnenglishteens.britishcouncil.org/
+## 7. PR #4 learning-mode behavior and verification
 
-A scholarship card links to the official Lu Memorial high-school application page. Applicants must review the official eligibility rules and current deadline before applying:
-https://scholar.lu-memorial.org/apply/high-school/
+The learning cards are now selected from separate content catalogues:
 
-The dashboard's student project link is for learning and portfolio building; it does not promise income or provide a paid-work signup. Any future earning opportunity must be age-appropriate, verified, and guardian-approved.
+- **Progarash.Tech** is Student-only and starts by default for the `STUDENT` role. It contains teen-focused English learning, a high-school scholarship application route, and safe project-based digital skills.
+- **Protech.Edu.** is available to all signed-in learning accounts. It has broader English resources, scholarship routes for different study levels, academic learning and technology learning. The adult LearnEnglish account registration age rule is stated on the card; no age restriction is bypassed.
+- **Study Abroad & Global Opportunities** remains a separate section outside both mode-specific card lists.
+
+Scholarship cards link to the official provider pages and ask applicants to check current eligibility and deadlines there; dates are not hardcoded into the app. The student project link is described as learning/portfolio activity, not a promise of paid work.
+
+See [PR4_VERIFICATION.md](docs/PR4_VERIFICATION.md) for acceptance checks, build/test commands and the owner-controlled Google OAuth, backend and Apps Script end-to-end checklist.
