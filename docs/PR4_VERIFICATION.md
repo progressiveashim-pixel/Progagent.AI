@@ -32,3 +32,13 @@ This checklist records what can be verified from source/CI and what still requir
 8. Deploy the Apps Script and Sheet configuration described in README_BN.md; verify that the Admin Gmail automation status/test-email/pending-row actions still work and non-Admin sessions are rejected.
 
 Do not mark the Google sign-in/deployment checks complete until they have been run against the configured production-like backend and a real device. The app's under-18 guardian step remains an acknowledgement, not independent guardian identity verification.
+
+
+## Account entry flow update
+
+- The Android entry screen presents separate **Sign up** and **Log in** states with a familiar Google account continuation flow.
+- New users choose Student or Parent and complete the age-appropriate onboarding before the server creates the account.
+- Under-18 registration is Student-only and requires the in-app guardian acknowledgement; the app clearly states that this is not independent guardian identity verification.
+- Returning users choose **Log in**. The backend rejects an unknown Google account in sign-in mode and asks the user to choose Sign up; it rejects duplicate registration and directs existing users to Log in.
+- Google is the currently implemented identity provider. Email/password registration is not represented as available.
+- Existing server-assigned roles, Admin allowlisting, revocable sessions and Admin-only Gmail automation remain unchanged.

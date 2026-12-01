@@ -4,10 +4,15 @@ import android.util.Base64
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -15,16 +20,18 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
-import androidx.credentials.exceptions.ClearCredentialException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import kotlinx.coroutines.Dispatchers
@@ -45,19 +52,28 @@ private data class AuthUser(
     val isMinor: Boolean
 )
 
+private enum class AccountEntryMode { SIGN_UP, LOG_IN }
+
 @Composable
 fun AuthGate() {
     val context = LocalContext.current
     val credentialManager = remember { CredentialManager.create(context) }
-    val client = remember { OkHttpClient.Builder().callTimeout(5, TimeUnit.SECONDS).connectTimeout(5, TimeUnit.SECONDS).readTimeout(5, TimeUnit.SECONDS).build() }
+    val client = remember {
+        OkHttpClient.Builder()
+            .callTimeout(10, TimeUnit.SECONDS)
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .build()
+    }
     val scope = rememberCoroutineScope()
+    var entryMode by remember { mutableStateOf(AccountEntryMode.SIGN_UP) }
     var selectedRole by remember { mutableStateOf("STUDENT") }
     var ageGroup by remember { mutableStateOf("UNDER_18") }
     var guardianConsent by remember { mutableStateOf(false) }
     var user by remember { mutableStateOf<AuthUser?>(null) }
     var sessionToken by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("Continue securely with your Google Account.") }
+    var message by remember { mutableStateOf("Create your account or sign in securely with Google.") }
 
     val configured = BuildConfig.GOOGLE_WEB_CLIENT_ID.contains(".apps.googleusercontent.com") &&
         !BuildConfig.GOOGLE_WEB_CLIENT_ID.startsWith("YOUR_") &&
@@ -69,12 +85,26 @@ fun AuthGate() {
             message = "Setup required: configure GOOGLE_WEB_CLIENT_ID and AUTH_API_BASE_URL in Gradle properties."
             return
         }
+        if (entryMode == AccountEntryMode.SIGN_UP &&
+            ageGroup == "UNDER_18" && selectedRole != "STUDENT") {
+            message = "Under-18 accounts must use Student mode."
+            return
+        }
+        if (entryMode == AccountEntryMode.SIGN_UP &&
+            ageGroup == "UNDER_18" && !guardianConsent) {
+            message = "Please confirm that your parent or guardian has reviewed this account setup."
+            return
+        }
+
         busy = true
-        message = "Opening Google sign-in…"
+        message = if (entryMode == AccountEntryMode.SIGN_UP) "Opening secure account creation…" else "Opening secure sign-in…"
         scope.launch {
             try {
                 val nonceBytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
-                val nonce = Base64.encodeToString(nonceBytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+                val nonce = Base64.encodeToString(
+                    nonceBytes,
+                    Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+                )
                 val googleOption = GetGoogleIdOption.Builder()
                     .setServerClientId(BuildConfig.GOOGLE_WEB_CLIENT_ID)
                     .setNonce(nonce)
@@ -91,9 +121,11 @@ fun AuthGate() {
                 val payload = JSONObject()
                     .put("idToken", googleCredential.idToken)
                     .put("nonce", nonce)
+                    .put("authIntent", if (entryMode == AccountEntryMode.SIGN_UP) "SIGN_UP" else "SIGN_IN")
                     .put("requestedRole", selectedRole)
                     .put("ageGroup", ageGroup)
                     .put("guardianConsent", guardianConsent)
+
                 val responseText = withContext(Dispatchers.IO) {
                     val body = payload.toString().toRequestBody("application/json".toMediaType())
                     val req = Request.Builder()
@@ -102,9 +134,14 @@ fun AuthGate() {
                         .build()
                     client.newCall(req).execute().use { response ->
                         val text = response.body?.string().orEmpty()
-                        if (!response.isSuccessful) throw IllegalStateException(
-                            JSONObject(text).optString("error", "Sign-in was rejected by the server.")
-                        )
+                        if (!response.isSuccessful) {
+                            val error = try {
+                                JSONObject(text).optString("error", "Authentication was rejected.")
+                            } catch (_: Exception) {
+                                "Authentication was rejected."
+                            }
+                            throw IllegalStateException(error)
+                        }
                         text
                     }
                 }
@@ -117,7 +154,7 @@ fun AuthGate() {
                     role = profile.optString("role"),
                     isMinor = profile.optBoolean("isMinor")
                 )
-                message = "Signed in securely."
+                message = "You're signed in securely."
             } catch (error: Exception) {
                 message = error.message?.take(240) ?: "Google sign-in could not be completed."
             } finally {
@@ -128,7 +165,6 @@ fun AuthGate() {
 
     fun signOut(switchGoogleAccount: Boolean = false) {
         val token = sessionToken
-        // Clear the app's local identity immediately; network revocation is best-effort.
         sessionToken = null
         user = null
         guardianConsent = false
@@ -147,18 +183,14 @@ fun AuthGate() {
                     }
                 }
             } catch (_: Exception) {
-                // Server revocation is best-effort; the local app session is already cleared.
+                // The local session is cleared even if server revocation cannot be reached.
             }
             try {
                 credentialManager.clearCredentialState(ClearCredentialStateRequest())
             } catch (_: Exception) {
-                // Provider state clearing is best-effort and must never block local sign-out.
+                // Provider state clearing is best-effort.
             }
-            message = if (switchGoogleAccount) {
-                "Choose the Google account you want to use."
-            } else {
-                "You have signed out."
-            }
+            message = if (switchGoogleAccount) "Choose the Google account you want to use." else "You have signed out."
             busy = false
             if (switchGoogleAccount) signIn()
         }
@@ -168,42 +200,117 @@ fun AuthGate() {
     if (signedInUser == null) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(
-                modifier = Modifier.fillMaxSize().padding(24.dp),
+                modifier = Modifier.fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 22.dp, vertical = 28.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text("PROGAGENT.AI", style = MaterialTheme.typography.headlineMedium)
-                Text("One secure account for your learning workspace", style = MaterialTheme.typography.bodyMedium)
-                HorizontalDivider(Modifier.padding(vertical = 20.dp))
-                Text("Choose account type", style = MaterialTheme.typography.titleMedium)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selectedRole == "STUDENT", onClick = { selectedRole = "STUDENT" })
-                    Text("Student")
-                    RadioButton(selectedRole == "PARENT", onClick = { selectedRole = "PARENT" })
-                    Text("Parent")
-                }
-                Text("Age group", style = MaterialTheme.typography.titleMedium)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(ageGroup == "UNDER_18", onClick = { ageGroup = "UNDER_18"; selectedRole = "STUDENT" })
-                    Text("Under 18")
-                    RadioButton(ageGroup == "18_PLUS", onClick = { ageGroup = "18_PLUS"; guardianConsent = false })
-                    Text("18 or older")
-                }
-                if (ageGroup == "UNDER_18") {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = guardianConsent, onCheckedChange = { guardianConsent = it })
-                        Text("My parent/guardian has reviewed and agreed to this account setup.")
+                Spacer(Modifier.height(18.dp))
+                Text("PROGAGENT.AI", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    "Your learning and productivity workspace",
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(26.dp))
+                Card(Modifier.fillMaxWidth()) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(22.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Text(
+                            if (entryMode == AccountEntryMode.SIGN_UP) "Create your account" else "Welcome back",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            if (entryMode == AccountEntryMode.SIGN_UP)
+                                "Sign up once to access your personal PROGAGENT.AI workspace."
+                            else
+                                "Sign in to continue to your saved account and learning dashboard.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(
+                                onClick = { entryMode = AccountEntryMode.SIGN_UP; message = "Create a new account with Google." },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Sign up", color = if (entryMode == AccountEntryMode.SIGN_UP) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
+                            TextButton(
+                                onClick = { entryMode = AccountEntryMode.LOG_IN; message = "Sign in with the Google account you registered with." },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Log in", color = if (entryMode == AccountEntryMode.LOG_IN) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
+                        }
+
+                        if (entryMode == AccountEntryMode.SIGN_UP) {
+                            HorizontalDivider()
+                            Text("I am joining as", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(selected = selectedRole == "STUDENT", onClick = { selectedRole = "STUDENT" })
+                                Text("Student")
+                                RadioButton(selected = selectedRole == "PARENT", onClick = { selectedRole = "PARENT"; ageGroup = "18_PLUS"; guardianConsent = false })
+                                Text("Parent")
+                            }
+                            Text("Age group", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(
+                                    selected = ageGroup == "UNDER_18",
+                                    onClick = { ageGroup = "UNDER_18"; selectedRole = "STUDENT"; guardianConsent = false }
+                                )
+                                Text("Under 18")
+                                RadioButton(
+                                    selected = ageGroup == "18_PLUS",
+                                    onClick = { ageGroup = "18_PLUS"; guardianConsent = false }
+                                )
+                                Text("18 or older")
+                            }
+                            if (ageGroup == "UNDER_18") {
+                                Row(verticalAlignment = Alignment.Top) {
+                                    Checkbox(
+                                        checked = guardianConsent,
+                                        onCheckedChange = { guardianConsent = it }
+                                    )
+                                    Text(
+                                        "My parent or guardian has reviewed and agreed to this account setup.",
+                                        modifier = Modifier.padding(top = 10.dp),
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                                Text(
+                                    "This is an in-app acknowledgement, not independent verification of a guardian's identity.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        Button(
+                            onClick = { signIn() },
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(if (busy) "Please wait…" else "Continue with Google")
+                        }
+                        Text(
+                            "Use your verified Gmail account. New users create an account; returning users sign in.",
+                            style = MaterialTheme.typography.bodySmall,
+                            textAlign = TextAlign.Center,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (busy) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                        Text(message, style = MaterialTheme.typography.bodySmall)
                     }
                 }
-                Button(onClick = { signIn() }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (busy) "Please wait…" else "Continue with Google")
-                }
-                Text(message, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
+                Spacer(Modifier.height(16.dp))
                 Text(
-                    "Privacy: PROGAGENT.AI receives your verified Google email and basic profile details to create your account. App sessions expire after 8 hours and can be revoked when you sign out. Google passwords are never requested or stored.",
+                    "By continuing, you agree to use PROGAGENT.AI responsibly. Your Google password is never shared with or stored by this app.",
                     style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(top = 12.dp)
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Spacer(Modifier.height(20.dp))
             }
         }
     } else if (signedInUser.role == "ADMIN") {
@@ -225,7 +332,6 @@ fun AuthGate() {
                 }
             }
             HorizontalDivider()
-            // Existing Gmail automation is shown only after the server has assigned the ADMIN role.
             AutomationScreen(sessionToken = sessionToken.orEmpty())
         }
     } else {

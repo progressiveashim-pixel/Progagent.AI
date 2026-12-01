@@ -20,7 +20,9 @@ This scope record preserves the requested product direction. Implemented status 
 
 ## Account and access
 
-- Gmail / Google account signup and sign-in.
+- Gmail / Google account signup and sign-in with separate Sign up and Log in states.
+- New Google accounts are created only through Sign up; returning accounts use Log in. The backend rejects wrong-mode attempts with a clear next step.
+- Google is the implemented identity provider; do not display email/password login as available until a secure backend flow is implemented.
 - Backend-verified Google identity; server-assigned roles: ADMIN, STUDENT and PARENT.
 - Admin role must remain allowlist-controlled on the backend.
 - Personal Agent and Gmail automation are Admin-only.
@@ -53,7 +55,7 @@ This scope record preserves the requested product direction. Implemented status 
 - Implemented on this branch: splash screen, Google authentication integration from the base branch, role-gated Admin Gmail automation, Progarash.Tech / Protech.Edu mode switch for non-Admin accounts, English resource link, one currently open high-school scholarship link, student project / portfolio learning link, and a distinct Study Abroad section with official USA and UK guidance links.
 - Existing on base branch: backend role authorization, revocable sessions, Admin approval queue, and Gmail Apps Script Admin-session checks.
 - Not yet implemented: AI Chat runtime, Gemini / Claude provider integration, full Personal Agent agent-runtime, real memory and scheduling services, production-ready logs/dashboard, complete scholarship directory, complete earning-opportunity verification workflow, and full Study Abroad country/university application workflows.
-- Not yet production-ready: real OAuth client IDs, backend HTTPS deployment with persistent database, Apps Script deployment and Google Sheet configuration, guardian-consent verification, and end-to-end real-device testing.
+- Not yet production-ready: real OAuth client IDs, backend HTTPS deployment with persistent database, Apps Script deployment and Google Sheet configuration, independent guardian-consent verification, and end-to-end real-device testing.
 
 ## Safety and trust requirements
 
