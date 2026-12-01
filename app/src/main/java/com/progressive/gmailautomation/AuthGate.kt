@@ -250,7 +250,7 @@ fun AuthGate() {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 RadioButton(selected = selectedRole == "STUDENT", onClick = { selectedRole = "STUDENT" })
                                 Text("Student")
-                                RadioButton(selected = selectedRole == "PARENT", onClick = { selectedRole = "PARENT" })
+                                RadioButton(selected = selectedRole == "PARENT", onClick = { selectedRole = "PARENT"; ageGroup = "18_PLUS"; guardianConsent = false })
                                 Text("Parent")
                             }
                             Text("Age group", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
