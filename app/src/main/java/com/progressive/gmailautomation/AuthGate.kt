@@ -221,10 +221,7 @@ fun AuthGate() {
                     OutlinedButton(onClick = { signOut(switchGoogleAccount = true) }, enabled = !busy) {
                         Text("Switch Google Account")
                     }
-                    OutlinedButton(onClick = { signOut(switchGoogleAccount = true) }, enabled = !busy) {
-                Text("Switch Google Account")
-            }
-            OutlinedButton(onClick = { signOut() }, enabled = !busy) { Text("Sign out") }
+                    OutlinedButton(onClick = { signOut() }, enabled = !busy) { Text("Sign out") }
                 }
             }
             HorizontalDivider()
@@ -241,6 +238,9 @@ fun AuthGate() {
             Text("Account: ${signedInUser.email}")
             Text("Role: ${signedInUser.role}")
             Text("Your account is active. Admin-only tools and private Admin data are not available to this role.")
+            OutlinedButton(onClick = { signOut(switchGoogleAccount = true) }, enabled = !busy) {
+                Text("Switch Google Account")
+            }
             OutlinedButton(onClick = { signOut() }, enabled = !busy) { Text("Sign out") }
         }
     }
