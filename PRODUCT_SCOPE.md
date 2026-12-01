@@ -62,3 +62,13 @@ This scope record preserves the requested product direction. Implemented status 
 - Keep secrets out of the Android source and repository.
 - External scholarship and study-abroad data must show provider, eligibility, age restrictions, deadline, country and official apply URL; verify before listing.
 - Do not present free learning resources as paid certificates or structured paid courses.
+
+## PR #4 learning-mode acceptance behavior
+
+- Progarash.Tech and Protech.Edu. render different resource catalogues, not only different headings.
+- Progarash.Tech is Student-only and defaults for the server-assigned STUDENT role.
+- Protech.Edu. is the default and only selectable mode for Parent accounts.
+- Scholarship routes use official application pages and do not embed cycle deadlines in app copy.
+- Student project learning does not claim or promise income.
+- Study Abroad & Global Opportunities is a separate collection, outside both mode-specific catalogues.
+- LearningContentCatalogTest records the catalogue separation and the separate Study Abroad collection.
