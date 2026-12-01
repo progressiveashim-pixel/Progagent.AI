@@ -16,7 +16,7 @@ function doPost(e) {
     if (action === "status") return json_({ok:true, service:"Progressive Gmail Automation", status:"connected"});
     if (action === "testEmail") {
       const to = String(data.to || "");
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return json_({ok:false,error:"Invalid recipient"});
+      if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(to)) return json_({ok:false,error:"Invalid recipient"});
       MailApp.sendEmail({to:to, subject:String(data.subject || "Test email"), body:String(data.message || "")});
       log_("TEST", to, String(data.subject || ""), "SENT");
       return json_({ok:true,message:"Test email sent"});
@@ -56,10 +56,21 @@ function processPending_() {
   if (!sheet) throw new Error('Create a sheet named "Alerts"');
   const values = sheet.getDataRange().getValues();
   if (values.length < 2) return json_({ok:true,processed:0,message:"No alert rows"});
-  let sent = 0, failed = 0;
+  let sent = 0, failed = 0, skippedUnapproved = 0;
   for (let r = 1; r < values.length; r++) {
-    const [to, subject, body, status] = values[r];
-    if (!to || String(status).toUpperCase() === "SENT") continue;
+    const to = values[r][0];
+    const subject = values[r][1];
+    const body = values[r][2];
+    const status = values[r][3];
+    const approval = String(values[r][4] || "").trim().toUpperCase();
+
+    // Fail closed: never send a scheduled row unless column E explicitly says APPROVED.
+    if (!to || String(status).trim().toUpperCase() === "SENT") continue;
+    if (approval !== "APPROVED") {
+      skippedUnapproved++;
+      continue;
+    }
+
     try {
       MailApp.sendEmail({to:String(to), subject:String(subject || "Progressive Alert"), body:String(body || "")});
       sheet.getRange(r + 1, 4).setValue("SENT");
@@ -71,7 +82,7 @@ function processPending_() {
       failed++;
     }
   }
-  return json_({ok:true,sent:sent,failed:failed});
+  return json_({ok:true,sent:sent,failed:failed,skippedUnapproved:skippedUnapproved});
 }
 
 function log_(source, to, subject, result) {
