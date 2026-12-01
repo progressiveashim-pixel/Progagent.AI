@@ -120,3 +120,17 @@ The learning cards are now selected from separate content catalogues:
 Scholarship cards link to the official provider pages and ask applicants to check current eligibility and deadlines there; dates are not hardcoded into the app. The student project link is described as learning/portfolio activity, not a promise of paid work.
 
 See [PR4_VERIFICATION.md](docs/PR4_VERIFICATION.md) for acceptance checks, build/test commands and the owner-controlled Google OAuth, backend and Apps Script end-to-end checklist.
+
+
+## 8. Admin AI Agent API (new, server-side keys required)
+
+The Admin-only agent API is mounted under `/admin/agent` and uses the same verified Admin session as the Gmail automation controls.
+
+- `POST /admin/agent/chat`: choose `gemini` or `claude` and send up to 20 bounded messages. Provider keys stay on the backend.
+- `GET /admin/agent/conversations` and `GET /admin/agent/conversations/:id`: list and retrieve the Admin's saved chat history.
+- `GET /admin/agent/memory`, `POST /admin/agent/memory`, `DELETE /admin/agent/memory/:id`: explicit, user-managed memory notes. Notes are added to later AI chat context and can be deleted.
+- `POST /admin/agent/schedules`, `GET /admin/agent/schedules`, `POST /admin/agent/schedules/:id/cancel`: create, list and cancel scheduled-task drafts.
+
+Set `GEMINI_API_KEY` and/or `ANTHROPIC_API_KEY` in the backend hosting environment. Optional `CLAUDE_MODEL` selects the Claude model. Never add provider keys to Android BuildConfig, the app, or Git.
+
+**Important limits:** schedules are stored as `PENDING_APPROVAL` drafts; there is no scheduler/worker executing them yet. AI chat cannot send Gmail, change Sheets, delete files, publish content or perform other external actions. Such actions still require a separately implemented and approved executor. Conversation history and memory are Admin-only.
