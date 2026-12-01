@@ -101,3 +101,19 @@ All protected routes require server-issued bearer sessions. Student and Parent a
 - The Admin Personal Agent endpoint is an authorization gate, not the agent runtime itself.
 - Configure the real Google OAuth clients, backend hosting, persistent database, and Apps Script deployment before real-device end-to-end testing.
 - Android sign-in and backend authentication require real Google OAuth configuration and cannot be fully verified from source code alone.
+
+
+## 6. Learning modes added
+
+- `Progarash.Tech` is the Progressive Student Mode and is selected by default for Student accounts.
+- `Protech.Edu.` is the General Education Mode and is available to all signed-in learning accounts.
+- The student dashboard includes English learning, scholarship information, age-safe skills/project exploration, and a separate **Study Abroad & Global Opportunities** section.
+- The splash screen displays the approved PROGAGENT.AI branding and creator credit.
+
+The British Council LearnEnglish Teens destination is a free resource for ages 13–17:
+https://learnenglishteens.britishcouncil.org/
+
+A scholarship card links to the official Lu Memorial high-school application page. Applicants must review the official eligibility rules and current deadline before applying:
+https://scholar.lu-memorial.org/apply/high-school/
+
+The dashboard's student project link is for learning and portfolio building; it does not promise income or provide a paid-work signup. Any future earning opportunity must be age-appropriate, verified, and guardian-approved.

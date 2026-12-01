@@ -23,7 +23,13 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme { AuthGate() } }
+        setContent {
+            MaterialTheme {
+                var splashVisible by remember { mutableStateOf(true) }
+                if (splashVisible) ProgressiveSplash { splashVisible = false }
+                else AuthGate()
+            }
+        }
     }
 }
 
