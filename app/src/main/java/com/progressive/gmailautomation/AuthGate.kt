@@ -234,19 +234,14 @@ fun AuthGate() {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (entryMode == AccountEntryMode.SIGN_UP) {
-                                Button(onClick = {}, modifier = Modifier.weight(1f), enabled = false) { Text("Sign up") }
-                                OutlinedButton(
-                                    onClick = { entryMode = AccountEntryMode.LOG_IN; message = "Sign in with the Google account you registered with." },
-                                    modifier = Modifier.weight(1f)
-                                ) { Text("Log in") }
-                            } else {
-                                OutlinedButton(
-                                    onClick = { entryMode = AccountEntryMode.SIGN_UP; message = "Create a new account with Google." },
-                                    modifier = Modifier.weight(1f)
-                                ) { Text("Sign up") }
-                                Button(onClick = {}, modifier = Modifier.weight(1f), enabled = false) { Text("Log in") }
-                            }
+                            TextButton(
+                                onClick = { entryMode = AccountEntryMode.SIGN_UP; message = "Create a new account with Google." },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Sign up", color = if (entryMode == AccountEntryMode.SIGN_UP) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
+                            TextButton(
+                                onClick = { entryMode = AccountEntryMode.LOG_IN; message = "Sign in with the Google account you registered with." },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Log in", color = if (entryMode == AccountEntryMode.LOG_IN) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
                         }
 
                         if (entryMode == AccountEntryMode.SIGN_UP) {
