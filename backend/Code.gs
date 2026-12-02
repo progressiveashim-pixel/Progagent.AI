@@ -1,23 +1,22 @@
 /**
  * Progressive Gmail Automation backend.
  * Configure Script Properties:
- * API_KEY = a long random secret
+ * AUTH_API_URL = your deployed PROGAGENT.AI Auth API base URL
  * SPREADSHEET_ID = your Google Sheet ID
  *
- * Sheet "Alerts" columns: To | Subject | Message | Status
+ * Sheet "Alerts" columns: To | Subject | Message | Status | Approval (must be APPROVED before sending)
  * Sheet "Automation_Log" columns: Timestamp | To | Subject | Result
  */
 function doPost(e) {
   try {
     const data = JSON.parse((e && e.postData && e.postData.contents) || "{}");
-    const props = PropertiesService.getScriptProperties();
-    const expected = props.getProperty("API_KEY");
-    if (!expected || data.key !== expected) return json_({ok:false, error:"Unauthorized"});
+    const auth = authorizeAdmin_(data.sessionToken);
+    if (!auth.ok) return json_({ok:false, error:auth.error || "Admin authentication required"});
     const action = data.action || "status";
     if (action === "status") return json_({ok:true, service:"Progressive Gmail Automation", status:"connected"});
     if (action === "testEmail") {
       const to = String(data.to || "");
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return json_({ok:false,error:"Invalid recipient"});
+      if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(to)) return json_({ok:false,error:"Invalid recipient"});
       MailApp.sendEmail({to:to, subject:String(data.subject || "Test email"), body:String(data.message || "")});
       log_("TEST", to, String(data.subject || ""), "SENT");
       return json_({ok:true,message:"Test email sent"});
@@ -29,6 +28,26 @@ function doPost(e) {
   }
 }
 
+function authorizeAdmin_(sessionToken) {
+  const apiUrl = PropertiesService.getScriptProperties().getProperty("AUTH_API_URL");
+  if (!apiUrl || !sessionToken) return {ok:false, error:"Missing Admin session or AUTH_API_URL"};
+  try {
+    const response = UrlFetchApp.fetch((apiUrl.endsWith("/") ? apiUrl.slice(0, -1) : apiUrl) + "/auth/introspect", {
+      method: "post",
+      contentType: "application/json",
+      payload: JSON.stringify({token: String(sessionToken)}),
+      muteHttpExceptions: true
+    });
+    if (response.getResponseCode() !== 200) return {ok:false, error:"Admin session is invalid or expired"};
+    const result = JSON.parse(response.getContentText() || "{}");
+    return result.ok === true && result.role === "ADMIN"
+      ? {ok:true}
+      : {ok:false, error:"Admin access required"};
+  } catch (err) {
+    return {ok:false, error:"Could not verify Admin session"};
+  }
+}
+
 function processPending_() {
   const id = PropertiesService.getScriptProperties().getProperty("SPREADSHEET_ID");
   if (!id) throw new Error("Missing SPREADSHEET_ID script property");
@@ -37,10 +56,21 @@ function processPending_() {
   if (!sheet) throw new Error('Create a sheet named "Alerts"');
   const values = sheet.getDataRange().getValues();
   if (values.length < 2) return json_({ok:true,processed:0,message:"No alert rows"});
-  let sent = 0, failed = 0;
+  let sent = 0, failed = 0, skippedUnapproved = 0;
   for (let r = 1; r < values.length; r++) {
-    const [to, subject, body, status] = values[r];
-    if (!to || String(status).toUpperCase() === "SENT") continue;
+    const to = values[r][0];
+    const subject = values[r][1];
+    const body = values[r][2];
+    const status = values[r][3];
+    const approval = String(values[r][4] || "").trim().toUpperCase();
+
+    // Fail closed: never send a scheduled row unless column E explicitly says APPROVED.
+    if (!to || String(status).trim().toUpperCase() === "SENT") continue;
+    if (approval !== "APPROVED") {
+      skippedUnapproved++;
+      continue;
+    }
+
     try {
       MailApp.sendEmail({to:String(to), subject:String(subject || "Progressive Alert"), body:String(body || "")});
       sheet.getRange(r + 1, 4).setValue("SENT");
@@ -52,7 +82,7 @@ function processPending_() {
       failed++;
     }
   }
-  return json_({ok:true,sent:sent,failed:failed});
+  return json_({ok:true,sent:sent,failed:failed,skippedUnapproved:skippedUnapproved});
 }
 
 function log_(source, to, subject, result) {
