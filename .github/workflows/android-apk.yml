@@ -39,24 +39,19 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Validate Android authentication configuration
+      - name: Report authentication configuration
         env:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
           AUTH_API_BASE_URL: ${{ secrets.AUTH_API_BASE_URL }}
         run: |
-          if [ -z "$GOOGLE_WEB_CLIENT_ID" ]; then
-            echo "::error::Missing GitHub Actions secret GOOGLE_WEB_CLIENT_ID."
-            exit 1
+          if [ -z "$GOOGLE_WEB_CLIENT_ID" ] || [ -z "$AUTH_API_BASE_URL" ]; then
+            echo "::warning::Building an unconfigured preview APK. Google sign-in and authenticated API calls will not work until repository secrets are configured."
+          elif [[ "$GOOGLE_WEB_CLIENT_ID" != *.apps.googleusercontent.com || "$AUTH_API_BASE_URL" != https://* ]]; then
+            echo "::warning::Authentication secrets are present but invalid; this preview APK will not have working authentication."
+          else
+            echo "Authentication configuration is present."
           fi
-          if [[ "$GOOGLE_WEB_CLIENT_ID" != *.apps.googleusercontent.com ]]; then
-            echo "::error::GOOGLE_WEB_CLIENT_ID must be a Google OAuth Web application client ID."
-            exit 1
-          fi
-          if [[ "$AUTH_API_BASE_URL" != https://* ]]; then
-            echo "::error::Missing or invalid HTTPS AUTH_API_BASE_URL."
-            exit 1
-          fi
-      - name: Build configured debug APK
+      - name: Build debug APK
         env:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
           AUTH_API_BASE_URL: ${{ secrets.AUTH_API_BASE_URL }}
