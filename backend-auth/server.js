@@ -1,4 +1,5 @@
 const crypto = require("node:crypto");
+const fs = require("node:fs");
 const path = require("node:path");
 const express = require("express");
 const cors = require("cors");
@@ -23,7 +24,9 @@ if (!isSoleAdminEmailConfigured(process.env.ADMIN_EMAILS)) {
 
 const app = express();
 const googleClient = new OAuth2Client(process.env.GOOGLE_WEB_CLIENT_ID);
-const db = new Database(process.env.DATABASE_PATH || path.join(__dirname, "progagent-auth.sqlite"));
+const databasePath = process.env.DATABASE_PATH || path.join(__dirname, "progagent-auth.sqlite");
+fs.mkdirSync(path.dirname(databasePath), { recursive: true });
+const db = new Database(databasePath);
 db.pragma("journal_mode = WAL");
 db.pragma("foreign_keys = ON");
 db.exec(`

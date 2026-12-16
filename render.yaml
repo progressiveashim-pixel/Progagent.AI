@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: progagent-auth
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    disk:
+      name: progagent-auth-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: GOOGLE_WEB_CLIENT_ID
+        value: 990796178499-cao1kad39n0dtjoeekkgu4ldquo2rn69.apps.googleusercontent.com
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: ADMIN_EMAILS
+        value: Progressiveashim@gmail.com
+      - key: DATABASE_PATH
+        value: /var/data/progagent-auth.sqlite
+      - key: ALLOWED_ORIGINS
+        value: ""
