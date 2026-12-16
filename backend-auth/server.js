@@ -8,6 +8,7 @@ const Database = require("better-sqlite3");
 const { OAuth2Client } = require("google-auth-library");
 const jwt = require("jsonwebtoken");
 const { ROLES, hasRole, isAllowedRole, normalizeAdminEmails, isSoleAdminEmailConfigured, SOLE_ADMIN_EMAIL } = require("./authz");
+const { createAgentRouter } = require("./agent-runtime");
 
 const requiredEnv = ["GOOGLE_WEB_CLIENT_ID", "SESSION_SECRET", "ADMIN_EMAILS"];
 for (const key of requiredEnv) {
@@ -216,6 +217,7 @@ app.post("/auth/signout", authenticate, (req, res) => {
 app.get("/admin/agent", authenticate, requireAdmin, (_req, res) => {
   res.json({ ok: true, access: "ADMIN_PERSONAL_AGENT" });
 });
+app.use("/admin/agent", createAgentRouter({ db, authenticate, requireAdmin }));
 
 app.post("/actions/request", authenticate, (req, res) => {
   const { action, target, details = "" } = req.body || {};
