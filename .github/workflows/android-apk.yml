@@ -2,7 +2,7 @@ name: Build Android APK and test auth backend
 
 on:
   push:
-    branches: [main, "feat/**"]
+    branches: [main, "feat/**", "fix/**"]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -39,8 +39,31 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
+      - name: Validate Android authentication configuration
+        env:
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+          AUTH_API_BASE_URL: ${{ secrets.AUTH_API_BASE_URL }}
+        run: |
+          if [ -z "$GOOGLE_WEB_CLIENT_ID" ]; then
+            echo "::error::Missing GitHub Actions secret GOOGLE_WEB_CLIENT_ID."
+            exit 1
+          fi
+          if [[ "$GOOGLE_WEB_CLIENT_ID" != *.apps.googleusercontent.com ]]; then
+            echo "::error::GOOGLE_WEB_CLIENT_ID must be a Google OAuth Web application client ID."
+            exit 1
+          fi
+          if [[ "$AUTH_API_BASE_URL" != https://* ]]; then
+            echo "::error::Missing or invalid HTTPS AUTH_API_BASE_URL."
+            exit 1
+          fi
+      - name: Build configured debug APK
+        env:
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+          AUTH_API_BASE_URL: ${{ secrets.AUTH_API_BASE_URL }}
+        run: |
+          gradle --no-daemon assembleDebug \
+            -PGOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" \
+            -PAUTH_API_BASE_URL="$AUTH_API_BASE_URL"
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
