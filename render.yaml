@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: progagent-auth
+    runtime: node
+    plan: starter
+    region: singapore
+    rootDir: backend-auth
+    buildCommand: npm install --no-audit --no-fund
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: GOOGLE_WEB_CLIENT_ID
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: ADMIN_EMAILS
+        value: Progressiveashim@gmail.com
+      - key: DATABASE_PATH
+        value: /var/data/progagent-auth.sqlite
+    disk:
+      name: progagent-auth-data
+      mountPath: /var/data
+      sizeGB: 1
