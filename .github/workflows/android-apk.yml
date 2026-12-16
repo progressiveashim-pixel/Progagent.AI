@@ -1,11 +1,30 @@
-name: Build Android APK
+name: Build Android APK and test auth backend
 
 on:
   push:
+    branches: [main, "feat/**"]
+  pull_request:
     branches: [main]
   workflow_dispatch:
 
 jobs:
+  auth-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend-auth
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install backend dependencies
+        run: npm install --no-audit --no-fund
+      - name: Test role authorization helpers
+        run: npm test
+
   build:
     runs-on: ubuntu-latest
     steps:
@@ -25,6 +44,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Progressive-Gmail-Automation-debug-apk
+          name: PROGAGENT-AI-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
