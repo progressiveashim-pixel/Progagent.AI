@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -74,6 +75,7 @@ fun AuthGate() {
     var sessionToken by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("Create your account or sign in securely with Google.") }
+    var adminSection by remember { mutableStateOf("AGENT") }
 
     val configured = BuildConfig.GOOGLE_WEB_CLIENT_ID.contains(".apps.googleusercontent.com") &&
         !BuildConfig.GOOGLE_WEB_CLIENT_ID.startsWith("YOUR_") &&
@@ -332,7 +334,12 @@ fun AuthGate() {
                 }
             }
             HorizontalDivider()
-            AutomationScreen(sessionToken = sessionToken.orEmpty())
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = adminSection == "AGENT", onClick = { adminSection = "AGENT" }, label = { Text("Personal Agent") })
+                FilterChip(selected = adminSection == "GMAIL", onClick = { adminSection = "GMAIL" }, label = { Text("Gmail Automation") })
+            }
+            if (adminSection == "AGENT") AdminAgentChatScreen(sessionToken = sessionToken.orEmpty())
+            else AutomationScreen(sessionToken = sessionToken.orEmpty())
         }
     } else {
         Column(Modifier.fillMaxSize()) {
