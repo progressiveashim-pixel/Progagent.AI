@@ -45,9 +45,9 @@ jobs:
           AUTH_API_BASE_URL: ${{ secrets.AUTH_API_BASE_URL }}
         run: |
           if [ -z "$GOOGLE_WEB_CLIENT_ID" ] || [ -z "$AUTH_API_BASE_URL" ]; then
-            echo "::warning::Building an unconfigured preview APK. Google sign-in and authenticated API calls will not work until repository secrets are configured."
+            echo "::warning::Building a preview APK without Google sign-in configuration. Add repository secrets to enable sign-in."
           elif [[ "$GOOGLE_WEB_CLIENT_ID" != *.apps.googleusercontent.com || "$AUTH_API_BASE_URL" != https://* ]]; then
-            echo "::warning::Authentication secrets are present but invalid; this preview APK will not have working authentication."
+            echo "::warning::Authentication secrets are invalid; preview APK will be built without a working sign-in configuration."
           else
             echo "Authentication configuration is present."
           fi
