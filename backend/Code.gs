@@ -16,7 +16,7 @@ function doPost(e) {
     if (action === "status") return json_({ok:true, service:"Progressive Gmail Automation", status:"connected"});
     if (action === "testEmail") {
       const to = String(data.to || "");
-      if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(to)) return json_({ok:false,error:"Invalid recipient"});
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return json_({ok:false,error:"Invalid recipient"});
       MailApp.sendEmail({to:to, subject:String(data.subject || "Test email"), body:String(data.message || "")});
       log_("TEST", to, String(data.subject || ""), "SENT");
       return json_({ok:true,message:"Test email sent"});
