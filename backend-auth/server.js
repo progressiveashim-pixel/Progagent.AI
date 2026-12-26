@@ -9,6 +9,7 @@ const { OAuth2Client } = require("google-auth-library");
 const jwt = require("jsonwebtoken");
 const { ROLES, hasRole, isAllowedRole, normalizeAdminEmails, isSoleAdminEmailConfigured, SOLE_ADMIN_EMAIL } = require("./authz");
 const { createAgentRouter } = require("./agent-runtime");
+const { SKILLS, GMAIL_AUTOMATION_SKILL } = require("./skill-catalog");
 
 const requiredEnv = ["GOOGLE_WEB_CLIENT_ID", "SESSION_SECRET", "ADMIN_EMAILS"];
 for (const key of requiredEnv) {
@@ -56,15 +57,57 @@ db.exec(`
     created_at TEXT NOT NULL,
     reviewed_at TEXT
   );
+  CREATE TABLE IF NOT EXISTS module_controls (
+    module_id TEXT PRIMARY KEY,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS task_queue (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_sub TEXT NOT NULL REFERENCES users(google_sub),
+    title TEXT NOT NULL,
+    skill_id TEXT NOT NULL,
+    payload TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'QUEUED'
+      CHECK(status IN ('QUEUED','RUNNING','COMPLETED','FAILED','CANCELLED')),
+    result TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    started_at TEXT,
+    finished_at TEXT
+  );
+  CREATE TABLE IF NOT EXISTS payment_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_sub TEXT NOT NULL REFERENCES users(google_sub),
+    plan_id TEXT NOT NULL,
+    amount_minor INTEGER NOT NULL,
+    currency TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'PENDING'
+      CHECK(status IN ('PENDING','HANDOFF_CREATED','FAILED','CANCELLED')),
+    provider TEXT NOT NULL DEFAULT '',
+    provider_session_id TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
 `);
+
+const seedModules = db.prepare(
+  "INSERT OR IGNORE INTO module_controls (module_id,enabled,updated_at) VALUES (?,?,?)"
+);
+const moduleSeedTime = new Date().toISOString();
+for (const skill of [...SKILLS, GMAIL_AUTOMATION_SKILL]) {
+  seedModules.run(skill.id, 1, moduleSeedTime);
+}
 
 app.disable("x-powered-by");
 app.use(helmet());
 app.use(express.json({ limit: "32kb" }));
 app.use(cors({
   origin: (process.env.ALLOWED_ORIGINS || "").split(",").map(x => x.trim()).filter(Boolean),
-  methods: ["GET", "POST"],
+  methods: ["GET", "POST", "PATCH"],
   allowedHeaders: ["Content-Type", "Authorization"]
+}));
+app.use(express.static(path.join(__dirname, "..", "web"), {
+  extensions: ["html"],
+  maxAge: "1h"
 }));
 
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: "draft-7", legacyHeaders: false });
@@ -107,6 +150,126 @@ function requireAdmin(req, res, next) {
 }
 
 app.get("/health", (_req, res) => res.json({ ok: true, service: "PROGAGENT.AI Auth API" }));
+
+app.get("/public/brands", (_req, res) => res.json({
+  ok: true,
+  brands: [
+    { id: "progagent", name: "ProgAgent.AI", audience: "Public", tagline: "The Unified AI Agent" },
+    { id: "artech", name: "ARtech.AI", audience: "Student Mode", tagline: "Learn, create and build safely" },
+    { id: "comicsonic", name: "COMICSONIC.AI", audience: "Admin Only", tagline: "Private creative intelligence" }
+  ]
+}));
+
+app.get("/public/skills", (_req, res) => {
+  const modules = db.prepare("SELECT module_id,enabled FROM module_controls").all();
+  const enabled = new Map(modules.map(row => [row.module_id, Boolean(row.enabled)]));
+  res.json({
+    ok: true,
+    skills: SKILLS.filter(skill => enabled.get(skill.id) !== false),
+    gmailAutomation: GMAIL_AUTOMATION_SKILL
+  });
+});
+
+app.get("/public/plans", (_req, res) => res.json({
+  ok: true,
+  plans: [
+    { id: "public-free", name: "Public", amountMinor: 0, currency: "USD", billing: "free" },
+    { id: "student-monthly", name: "ARtech.AI Student", amountMinor: 499, currency: "USD", billing: "monthly" },
+    { id: "admin-monthly", name: "Central Intelligence Admin", amountMinor: 1999, currency: "USD", billing: "monthly" }
+  ]
+}));
+
+app.post("/payments/checkout", authenticate, (req, res) => {
+  const planId = req.body?.planId;
+  const plans = {
+    "student-monthly": { amountMinor: 499, currency: "USD" },
+    "admin-monthly": { amountMinor: 1999, currency: "USD" }
+  };
+  if (!Object.hasOwn(plans, planId || "")) return jsonError(res, 400, "Choose a valid paid plan.");
+  const plan = plans[planId];
+  const result = db.prepare(`
+    INSERT INTO payment_requests (owner_sub,plan_id,amount_minor,currency,status,created_at)
+    VALUES (?,?,?,?,?,?)
+  `).run(req.user.sub, planId, plan.amountMinor, plan.currency, "PENDING", new Date().toISOString());
+  res.status(201).json({
+    ok: true,
+    paymentId: result.lastInsertRowid,
+    status: "PENDING",
+    message: "No payment was charged. A live provider can be connected only through approved deployment configuration."
+  });
+});
+
+app.post("/tasks", authenticate, (req, res) => {
+  const title = req.body?.title;
+  const skillId = req.body?.skillId;
+  const payload = req.body?.payload;
+  if (typeof title !== "string" || !title.trim() || title.length > 120) {
+    return jsonError(res, 400, "A task title is required.");
+  }
+  const skill = SKILLS.find(item => item.id === skillId) ||
+    (skillId === GMAIL_AUTOMATION_SKILL.id ? GMAIL_AUTOMATION_SKILL : null);
+  if (!skill) {
+    return jsonError(res, 400, "Unknown skill.");
+  }
+  if (skill.adminOnly && req.user.role !== "ADMIN") {
+    return jsonError(res, 403, `${skill.name} is Admin-only.`);
+  }
+  const moduleControl = db.prepare("SELECT enabled FROM module_controls WHERE module_id=?").get(skillId);
+  if (!moduleControl?.enabled) {
+    return jsonError(res, 403, "This skill is currently disabled by an administrator.");
+  }
+  const running = db.prepare("SELECT COUNT(*) AS count FROM task_queue WHERE status='RUNNING'").get().count;
+  if (running >= 3) return jsonError(res, 429, "Only three concurrent tasks are allowed.");
+  const status = "RUNNING";
+  const now = new Date().toISOString();
+  const result = db.prepare(`
+    INSERT INTO task_queue (owner_sub,title,skill_id,payload,status,created_at,started_at)
+    VALUES (?,?,?,?,?,?,?)
+  `).run(req.user.sub, title.trim(), skillId, JSON.stringify(payload || {}), status, now, now);
+  res.status(201).json({ ok: true, taskId: result.lastInsertRowid, status, concurrencyLimit: 3 });
+});
+
+app.get("/tasks", authenticate, (req, res) => {
+  const tasks = db.prepare(`
+    SELECT id,title,skill_id AS skillId,payload,status,result,created_at AS createdAt,
+           started_at AS startedAt,finished_at AS finishedAt
+    FROM task_queue WHERE owner_sub=? ORDER BY id DESC LIMIT 100
+  `).all(req.user.sub);
+  res.json({ ok: true, tasks });
+});
+
+app.post("/tasks/:id/complete", authenticate, (req, res) => {
+  const id = Number(req.params.id);
+  const task = db.prepare("SELECT id,status FROM task_queue WHERE id=? AND owner_sub=?").get(id, req.user.sub);
+  if (!task) return jsonError(res, 404, "Task not found.");
+  if (task.status !== "RUNNING") return jsonError(res, 409, "Only running tasks can be completed.");
+  const result = typeof req.body?.result === "string" ? req.body.result.slice(0, 4000) : "";
+  db.prepare("UPDATE task_queue SET status='COMPLETED',result=?,finished_at=? WHERE id=?")
+    .run(result, new Date().toISOString(), id);
+  res.json({ ok: true, status: "COMPLETED" });
+});
+
+app.post("/tasks/:id/cancel", authenticate, (req, res) => {
+  const id = Number(req.params.id);
+  const result = db.prepare(`
+    UPDATE task_queue SET status='CANCELLED',finished_at=? WHERE id=? AND owner_sub=? AND status='RUNNING'
+  `).run(new Date().toISOString(), id, req.user.sub);
+  if (!result.changes) return jsonError(res, 404, "Running task not found.");
+  res.json({ ok: true, status: "CANCELLED" });
+});
+
+app.post("/central-intelligence/plan", authenticate, (req, res) => {
+  const request = typeof req.body?.request === "string" ? req.body.request.trim().slice(0, 4000) : "";
+  if (!request) return jsonError(res, 400, "A request is required.");
+  const plan = [
+    "Clarify the requested outcome and required approvals.",
+    "Use only enabled skills appropriate to the account role.",
+    "Keep Gmail Automation separate and Admin-only.",
+    "Run at most three concurrent tasks.",
+    "Stop before external send, publish, delete or purchase actions."
+  ];
+  res.json({ ok: true, plan, safety: "Human approval is required for sensitive actions." });
+});
 
 app.post("/auth/google", async (req, res) => {
   try {
@@ -218,6 +381,21 @@ app.get("/admin/agent", authenticate, requireAdmin, (_req, res) => {
   res.json({ ok: true, access: "ADMIN_PERSONAL_AGENT" });
 });
 app.use("/admin/agent", createAgentRouter({ db, authenticate, requireAdmin }));
+
+app.get("/admin/modules", authenticate, requireAdmin, (_req, res) => {
+  const rows = db.prepare("SELECT module_id AS moduleId,enabled,updated_at AS updatedAt FROM module_controls ORDER BY module_id").all();
+  res.json({ ok: true, modules: rows, comicsonic: { enabled: true, adminOnly: true } });
+});
+
+app.patch("/admin/modules/:id", authenticate, requireAdmin, (req, res) => {
+  const moduleId = req.params.id;
+  if (typeof req.body?.enabled !== "boolean") return jsonError(res, 400, "Enabled must be true or false.");
+  const known = [...SKILLS, GMAIL_AUTOMATION_SKILL].some(skill => skill.id === moduleId);
+  if (!known) return jsonError(res, 404, "Module not found.");
+  db.prepare("UPDATE module_controls SET enabled=?,updated_at=? WHERE module_id=?")
+    .run(req.body.enabled ? 1 : 0, new Date().toISOString(), moduleId);
+  res.json({ ok: true, moduleId, enabled: req.body.enabled });
+});
 
 app.post("/actions/request", authenticate, (req, res) => {
   const { action, target, details = "" } = req.body || {};
