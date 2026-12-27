@@ -67,6 +67,8 @@ fun AuthGate() {
             .build()
     }
     val scope = rememberCoroutineScope()
+    val sessionPrefs = remember { context.getSharedPreferences("progagent_session", 0) }
+    var restoringSession by remember { mutableStateOf(true) }
     var entryMode by remember { mutableStateOf(AccountEntryMode.SIGN_UP) }
     var selectedRole by remember { mutableStateOf("STUDENT") }
     var ageGroup by remember { mutableStateOf("UNDER_18") }
@@ -81,6 +83,61 @@ fun AuthGate() {
         !BuildConfig.GOOGLE_WEB_CLIENT_ID.startsWith("YOUR_") &&
         BuildConfig.AUTH_API_BASE_URL.startsWith("https://") &&
         !BuildConfig.AUTH_API_BASE_URL.contains("YOUR_AUTH_API_HOST")
+
+    LaunchedEffect(configured) {
+        val savedToken = sessionPrefs.getString("token", null)
+        if (configured && !savedToken.isNullOrBlank()) {
+            val cachedEmail = sessionPrefs.getString("email", "").orEmpty()
+            val cachedName = sessionPrefs.getString("name", "").orEmpty()
+            val cachedRole = sessionPrefs.getString("role", "").orEmpty()
+            if (cachedEmail.isNotBlank() && cachedRole in setOf("ADMIN", "STUDENT", "PARENT")) {
+                sessionToken = savedToken
+                user = AuthUser(
+                    email = cachedEmail,
+                    name = cachedName,
+                    role = cachedRole,
+                    isMinor = sessionPrefs.getBoolean("isMinor", false)
+                )
+                try {
+                    val result = withContext(Dispatchers.IO) {
+                        val request = Request.Builder()
+                            .url(BuildConfig.AUTH_API_BASE_URL.trimEnd('/') + "/auth/me")
+                            .header("Authorization", "Bearer $savedToken")
+                            .get()
+                            .build()
+                        client.newCall(request).execute().use { response ->
+                            response.code to (response.body?.string().orEmpty())
+                        }
+                    }
+                    if (result.first == 200) {
+                        val profile = JSONObject(result.second).getJSONObject("user")
+                        val restored = AuthUser(
+                            email = profile.optString("email"),
+                            name = profile.optString("name"),
+                            role = profile.optString("role"),
+                            isMinor = profile.optBoolean("isMinor")
+                        )
+                        user = restored
+                        sessionPrefs.edit()
+                            .putString("email", restored.email)
+                            .putString("name", restored.name)
+                            .putString("role", restored.role)
+                            .putBoolean("isMinor", restored.isMinor)
+                            .apply()
+                    } else if (result.first == 401) {
+                        sessionPrefs.edit().clear().apply()
+                        sessionToken = null
+                        user = null
+                    }
+                } catch (_: Exception) {
+                    // Keep the cached session during temporary network outages.
+                }
+            } else {
+                sessionPrefs.edit().clear().apply()
+            }
+        }
+        restoringSession = false
+    }
 
     fun signIn() {
         if (!configured) {
@@ -149,13 +206,22 @@ fun AuthGate() {
                 }
                 val response = JSONObject(responseText)
                 val profile = response.getJSONObject("user")
-                sessionToken = response.getString("token")
-                user = AuthUser(
+                val newToken = response.getString("token")
+                val signedInProfile = AuthUser(
                     email = profile.optString("email"),
                     name = profile.optString("name"),
                     role = profile.optString("role"),
                     isMinor = profile.optBoolean("isMinor")
                 )
+                sessionToken = newToken
+                user = signedInProfile
+                sessionPrefs.edit()
+                    .putString("token", newToken)
+                    .putString("email", signedInProfile.email)
+                    .putString("name", signedInProfile.name)
+                    .putString("role", signedInProfile.role)
+                    .putBoolean("isMinor", signedInProfile.isMinor)
+                    .apply()
                 message = "You're signed in securely."
             } catch (error: Exception) {
                 message = error.message?.take(240) ?: "Google sign-in could not be completed."
@@ -169,6 +235,7 @@ fun AuthGate() {
         val token = sessionToken
         sessionToken = null
         user = null
+        sessionPrefs.edit().clear().apply()
         guardianConsent = false
         busy = true
         scope.launch {
@@ -199,7 +266,18 @@ fun AuthGate() {
     }
 
     val signedInUser = user
-    if (signedInUser == null) {
+    if (restoringSession) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(
+                Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                androidx.compose.material3.CircularProgressIndicator()
+                Text("Restoring your secure session…", modifier = Modifier.padding(top = 12.dp))
+            }
+        }
+    } else if (signedInUser == null) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(
                 modifier = Modifier.fillMaxSize()
